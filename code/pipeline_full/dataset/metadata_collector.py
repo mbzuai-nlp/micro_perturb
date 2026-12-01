@@ -31,7 +31,7 @@ def process_paper_metadata(paper_element, section_element):
         abstract_element = section_element.find('div', id=abs_identifier)
         abs = abstract_element.select('div.card-body')[0].get_text(' ', strip=True)
     except:
-        print(paper_title)
+        print(f'Failed to get abstract for: {paper_title}')
         abs = ""
 
     return {
@@ -47,12 +47,29 @@ def get_metadata(output_path, acl_url, main_count, findings_count):
     if os.path.exists(output_path):
         print(f"Metadata file {output_path} already exists. Skipping metadata collection.")
         return
-    
+
+    if not acl_url[-1] == '/':
+        acl_url = acl_url + '/'
+
+    # might need to update this in future if it stops working
+    event_id = acl_url.split('/')[-2]
+    event_acronym = event_id.split('-')[0]
+    event_year = event_id.split('-')[1]
+
     response = requests.get(acl_url)
     soup = BeautifulSoup(response.content, 'html.parser')
 
-    main_section = soup.find_all('div', id='2025emnlp-main')[0]
-    findings_section = soup.find_all('div', id='2025findings-emnlp')[0]
+    main_identifiers = [f'{event_year}{event_acronym}-main', f'{event_year}{event_acronym}-long']
+    main_section = soup.find('div', id=main_identifiers)
+
+    if main_section is None:
+        raise Exception("Could not find main identifier - check acl webpage for correct format, and make sure the url format has not changed from /eventacronym-eventyear")
+
+    findings_identifiers = [f'{event_year}findings-{event_acronym}']
+    findings_section = soup.find('div', id=findings_identifiers)
+
+    if findings_section is None:
+        raise Exception("Could not find findings identifier - check acl webpage for correct format, and make sure the url format has not changed from /eventacronym-eventyear")
 
     main_papers = main_section.find_all('div', class_='d-sm-flex')
     findings_papers = findings_section.find_all('div', class_='d-sm-flex')
@@ -65,12 +82,12 @@ def get_metadata(output_path, acl_url, main_count, findings_count):
     all_paper_metadata = []
     for paper_element in main_papers:
         paper_metadata = process_paper_metadata(paper_element, main_section)
-        paper_metadata['venue'] = 'emnlp_2025_main'
+        paper_metadata['venue'] = f'{event_acronym}_{event_year}_main'
         all_paper_metadata.append(paper_metadata)
 
     for paper_element in findings_papers:
         paper_metadata = process_paper_metadata(paper_element, findings_section)
-        paper_metadata['venue'] = 'emnlp_2025_findings'
+        paper_metadata['venue'] = f'{event_acronym}_{event_year}_findings'
         all_paper_metadata.append(paper_metadata)
 
     with open(output_path, 'w') as f:
@@ -196,7 +213,6 @@ if __name__ == "__main__":
     main_count = args.main_count
     findings_count = args.findings_count
 
-    #UNCOMMENT FOR NEW EVENT
     parent_directory = Path(f'./{event_name}')
     os.makedirs(parent_directory, exist_ok=True)
     metadata_file = parent_directory / f'acl_metadata.json'
