@@ -279,7 +279,7 @@ class JudgeStage(Stage):
 
             for model_id in self.task_models:
                 output_path = Path(output_folder) / (output_path_prefix + f'___{task_id}_{model_id}_{suffix}.dill')
-                cache_path = Path(output_folder) / (output_path_prefix + f'___{task_id}_{model_id}_cache.dill') #suffix doesn't affect cache: it's just filtered, but same result
+                cache_path = Path(output_folder) / (output_path_prefix + f'___{task_id}_{model_id}_{suffix}_cache.dill') #suffix MIGHT affect cache: doesn't when the model is the same, but it can with different capabilities (e.g. search)
                 if os.path.exists(output_path):
                     print(f"Using cached results for judging: {model_id}")
                     artifact = Artifact(output_path)
@@ -296,7 +296,10 @@ class JudgeStage(Stage):
                 self.output_artifacts.append(artifact)
 
 
-PIPELINE_CONFIG = config.MAIN_PIPELINE_CONFIG
+PIPELINE_CONFIG = config.PIPELINE_CONFIG
+
+#PIPELINE_CONFIG = config.JUDGE_CONSISTENCY_PIPELINE_CONFIG
+
 # Each stage: prepare input, run, postprocess
 pipeline = Pipeline(config.CONFIG)
 
@@ -306,28 +309,37 @@ preprocess_stage = PreprocessingStage(
 )
 pipeline.add_stage(preprocess_stage)
 
-generate_stage = GenerationStage(
-    config.CONFIG["GENERATE_CONFIG"],
-    PIPELINE_CONFIG["edit_latex"],
-)
-pipeline.add_stage(generate_stage)
+if PIPELINE_CONFIG["edit_latex"] is not None:
+    print("Adding generation to pipeline")
+    generate_stage = GenerationStage(
+        config.CONFIG["GENERATE_CONFIG"],
+        PIPELINE_CONFIG["edit_latex"],
+    )
+    pipeline.add_stage(generate_stage)
 
-ground_truth_stage = GroundTruthStage(
-    config.CONFIG["GENERATE_GROUND_TRUTH_CONFIG"],
-    PIPELINE_CONFIG["generate_ground_truth_description"]
-)
-pipeline.add_stage(ground_truth_stage)
+if PIPELINE_CONFIG["generate_ground_truth_description"] is not None:
+    print("Adding ground truth generation to pipeline")
+    ground_truth_stage = GroundTruthStage(
+        config.CONFIG["GENERATE_GROUND_TRUTH_CONFIG"],
+        PIPELINE_CONFIG["generate_ground_truth_description"]
+    )
+    pipeline.add_stage(ground_truth_stage)
 
-detect_stage = DetectionStage(
-    config.CONFIG["DETECT_CONFIG"],
-    PIPELINE_CONFIG["identification_and_localization"]
-)
-pipeline.add_stage(detect_stage)
+if PIPELINE_CONFIG["identification_and_localization"] is not None:
+    print("Adding detection to pipeline")
+    detect_stage = DetectionStage(
+        config.CONFIG["DETECT_CONFIG"],
+        PIPELINE_CONFIG["identification_and_localization"],
+    )
+    pipeline.add_stage(detect_stage)
 
-judge_stage = JudgeStage(
-    config.CONFIG["JUDGE_CONFIG"],
-    PIPELINE_CONFIG["judge"]
-)
-pipeline.add_stage(judge_stage)
+if PIPELINE_CONFIG["judge"] is not None:
+    print("Adding judge to pipeline")
+    judge_stage = JudgeStage(
+        config.CONFIG["JUDGE_CONFIG"],
+        PIPELINE_CONFIG["judge"]
+    )
+    pipeline.add_stage(judge_stage)
 
+print("Starting pipeline")
 pipeline.run()
