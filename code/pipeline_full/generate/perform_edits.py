@@ -130,6 +130,7 @@ def edit_and_compile(validated, data_handler, dataset_path):
 
         if sentence_edits['refuse'] or not sentence_edits['valid']:
             sentence_edits['edited_latex_path'] = None
+            sentence_edits['edited_pdf_path'] = None
             continue
 
         meta = data_handler.get_meta_by_id(manuscript_id)
