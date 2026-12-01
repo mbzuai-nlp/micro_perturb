@@ -43,22 +43,27 @@ def get_system_prompt():
 
     return system_prompt
 
-SYSTEM_PROMPT = get_system_prompt()
+def get_message(ground_truth, response):
+    message_template = textwrap.dedent("""
+    Ground-truth weakness: 
+    {0}
 
-MESSAGE_TEMPLATE = """
-Ground-truth weakness: 
-{0}
+    Generated review of weaknesses:
+    {1}
+    """[1:]
+    )
 
-Generated review of weaknesses:
-{1}
-"""
+    return message_template.format(ground_truth, response)
 
 def manuscript_iterator(project_data, sampling_details):
+    system_prompt = get_system_prompt()
+    ground_truth_type = 'generate_ground_truth_description'
+
     for paper_id, error_id, data in project_data:
         meta_id = f'{paper_id}___{error_id}' #combined paper + error id
         ground_truth = None
         for gr in data['ground_truth']:
-            if gr['task_id'] == GROUND_TRUTH_TYPE:
+            if gr['task_id'] == 'generate_ground_truth_description':
                 ground_truth = gr['response_text']
                 break
 
@@ -70,15 +75,11 @@ def manuscript_iterator(project_data, sampling_details):
 
             meta_id = f'{paper_id}___{error_id}___{model_id}___{task_id}___{input_type}'
 
-            message = MESSAGE_TEMPLATE.format(
-                ground_truth,
-                response,
-            )
+            message = get_message(ground_truth, response)
 
             req_data = {
-                'system_prompt': SYSTEM_PROMPT,
+                'system_prompt': system_prompt,
                 'message': message,
-                'reasoning_effort': "high", 
                 'structured_output_format': Score,
             }
 
@@ -93,6 +94,10 @@ def judge(config, model_id, input_file, output_file_path, cache_path, structured
     model_client = ModelClient(*model_info[0])
     sampling_details = model_info[1]
 
+    batch = False
+    if "batch" in sampling_details and sampling_details["batch"] is not None:
+        batch = sampling_details["batch"]
+
     project_data = []
     with open(input_file, 'rb') as fp:
         compiled_data = dill.load(fp)
@@ -101,7 +106,8 @@ def judge(config, model_id, input_file, output_file_path, cache_path, structured
             if compiled['valid'] and compiled["edited_pdf_path"] is not None and 'model_responses' in compiled:
                 project_data.append((project_id, error_id, compiled))
 
-    for meta_id, res in model_client.iterative_query(manuscript_iterator(project_data, sampling_details), cache_file_path=cache_path, batch=False, retry_cached_empty_response=False, structured_output_path=structured_output_path):
+    req_iterator = manuscript_iterator(project_data, sampling_details)
+    for meta_id, res in model_client.iterative_query(req_iterator, cache_file_path=cache_path, batch=batch, retry_cached_empty_response=False, structured_output_path=structured_output_path):
         paper_id, error_id, model_id, task_id, input_type  = meta_id.split('___')
         print(meta_id)
 

@@ -65,7 +65,8 @@ def metadata_to_chunks(metadata, arxiv_manifest):
         index = int(arxiv_id.split(".")[1])
 
         if identifier not in boundaries:
-            raise Exception(f"Identifier {identifier} not found in boundaries.")
+            print(f"ArXiv ID {arxiv_id} not found ArXiv manifest may be out of date, or the file is too new and not yet uploaded to the AWS storage.")
+            continue
 
         found_chunk = False
         for first_index, last_index, filename in boundaries[identifier]:
@@ -95,6 +96,7 @@ def extract_and_move(metadata, chunk_dir, target_ids, output_dir):
         chunk_path = Path(chunk_dir)/chunk_filename
         
         chunk_workspace = Path(chunk_dir) / "workspace" / Path(chunk_filename).stem
+        print(chunk_workspace)
         os.makedirs(chunk_workspace, exist_ok=True)
 
         if not chunk_path.exists():
@@ -145,11 +147,12 @@ def detect_main_tex(project_root):
     
     main_tex_file = None
     for tex_file in tex_files:
-        if tex_file.name == 'flat_main.tex':
+        if tex_file.name == 'flat_main.tex' or tex_file.name[0] == '.':
             continue
 
         with open(tex_file, 'r') as fp:
             latex = fp.read()
+
         matches = ROOT_RE.search(latex)
         has_docclass = DOCCLASS_RE.search(latex)
         has_begin_doc = BEGIN_DOC_RE.search(latex)
@@ -223,7 +226,10 @@ if __name__ == "__main__":
     os.makedirs(output_dir / 'chunks', exist_ok=True)
 
     manifest_path = output_dir / "arXiv_src_manifest.xml"
-    #download_arxiv_source_manifest(manifest_path)
+
+    if not os.path.isfile(manifest_path):
+        download_arxiv_source_manifest(manifest_path)
+
     event_name = args.event_name
     target_list = Path(args.target_list)
     metadata_filepath = Path(args.metadata_file)
@@ -250,11 +256,15 @@ if __name__ == "__main__":
             continue
 
         chunk_filename = meta['arxiv_metadata']['chunk_filename']
+        # did not find corresponding chunk for id
+        if chunk_filename is None:
+            continue
         chunk_counts[chunk_filename] = chunk_counts.get(chunk_filename, 0) + 1
 
     chunk_download_list = list(chunk_counts.keys())
     print(f'Downloading {len(chunk_download_list)} chunks for {len(target_ids)} target IDs.')
     for chunk_filename in chunk_download_list:
+        print(chunk_filename)
         chunk_path = Path(chunk_filename)
         filename = chunk_path.name
         filepath = chunk_path.parent
@@ -266,7 +276,7 @@ if __name__ == "__main__":
         download_arxiv_source_chunk(chunk_filename, output_dir / 'chunks' / chunk_filename)
         print(f'Downloaded chunk {filename}')
 
-    extract_and_move(metadata, output_dir / 'chunks', target_ids, Path(event_name) / 'arxiv_sources')
+    extract_and_move(metadata, output_dir / 'chunks', target_ids, output_dir / Path(event_name) / 'arxiv_sources')
     save_paper_status(metadata, metadata_filepath)
 
     compile_all_latex(metadata)

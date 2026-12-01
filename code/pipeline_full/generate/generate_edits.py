@@ -252,9 +252,13 @@ def generate_edits(config, model_id, input_path, output_path, cache_path, struct
     model_client = ModelClient(*model_info[0])
     sampling_details = model_info[1]
 
+    batch = False
+    if "batch" in sampling_details and sampling_details["batch"] is not None:
+        batch = sampling_details["batch"]
+
     req_iterator = edit_data_iterator(data_handler, manuscript_ids, sampling_details)
     responses = []
-    for req_id, res in model_client.iterative_query(req_iterator, cache_file_path=cache_path, batch=False, retry_cached_empty_response=False, structured_output_path=structured_output_path):
+    for req_id, res in model_client.iterative_query(req_iterator, cache_file_path=cache_path, batch=batch, retry_cached_empty_response=False, structured_output_path=structured_output_path):
         meta_id, error_id = req_id.split('___')
 
         if res is None:
