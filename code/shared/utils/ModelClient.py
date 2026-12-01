@@ -39,6 +39,7 @@ def unpack_req_data(data):
     structured_output_format = None
     img_data = None
     reasoning_effort = None
+    tools = None
 
     if 'file_data' in req_data.keys():
         file_data = req_data['file_data']
@@ -52,10 +53,13 @@ def unpack_req_data(data):
     if 'reasoning_effort' in req_data.keys():
         reasoning_effort = req_data['reasoning_effort']
 
-    return req_id, system_prompt, message, file_data, structured_output_format, img_data, reasoning_effort
+    if 'tools' in req_data.keys():
+        tools = req_data.get('tools') or None # since this is bool in the config file, handle the case where it is accidentally set to False
+
+    return req_id, system_prompt, message, file_data, structured_output_format, img_data, reasoning_effort, tools
 
 def prepare_user_input(data):
-    req_id, system_prompt, message, file_data, structured_output_format, img_data, reasoning_effort = unpack_req_data(data)
+    req_id, system_prompt, message, file_data, structured_output_format, img_data, reasoning_effort, tools = unpack_req_data(data)
     user_content = []
 
     if file_data is not None:
@@ -88,7 +92,7 @@ class OpenAIClient():
         else:
             self.client = OpenAI(api_key=api_key)
 
-    def query(self, system_prompt, message, file_data=None, output_format=None, img_data=None, reasoning_effort=None):
+    def query(self, system_prompt, message, file_data=None, output_format=None, img_data=None, reasoning_effort=None, tools=None):
         user_content = []
 
         if file_data is not None:
@@ -115,41 +119,109 @@ class OpenAIClient():
         if reasoning_effort is not None:
             reasoning = {"effort": reasoning_effort}
 
-        if output_format is not None:
+        input_list = [
+            {
+                "role": "system",
+                "content": system_prompt
+            },
+            {
+                "role": "user",
+                "content": user_content
+            },
+        ]
+
+        if output_format is not None and tools is None:
             response = self.client.responses.parse(
                 model=self.model_name,
                 reasoning=reasoning,
-                input=[
-                    {
-                        "role": "system",
-                        "content": system_prompt
-                    },
-                    {
-                        "role": "user",
-                        "content": user_content
-                    },
-                ],
+                input=input_list,
                 text_format=output_format,
             )
 
             return response.output_parsed
-        else:
+
+        if output_format is None and tools is None:
             response = self.client.responses.create(
                 model=self.model_name,
                 reasoning=reasoning,
-                input=[
-                    {
-                        "role": "system",
-                        "content": system_prompt
-                    },
-                    {
-                        "role": "user",
-                        "content": user_content
-                    },
-                ],
+                input=input_list,
             )
 
             return response.output_text
+
+        if output_format is None and tools is not None:
+            max_tool_rounds = tools['max_tool_rounds']
+            max_total_rounds = sum(max_tool_rounds.values()) + 3 # hard limit on number of rounds
+            for c in range(max_total_rounds):
+                remaining_calls = sum(max_tool_rounds.values())
+
+                if remaining_calls == 0:
+                    input_list.append({"role": "user", "content": "You have used all your tool calls. Give your final answer now."})
+
+                    response = self.client.responses.create(
+                        model=self.model_name,
+                        reasoning=reasoning,
+                        input=input_list,
+                        tools=tools['tool_list'],
+                        tool_choice="none",
+                    )
+                    return response.output_text
+
+                response = self.client.responses.create(
+                    model=self.model_name,
+                    reasoning=reasoning,
+                    input=input_list,
+                    tools=tools['tool_list'],
+                )
+
+                input_list += response.output
+                calls = [item for item in response.output if item.type == "function_call"]
+
+                # no tool calls, this is the final output
+                if len(calls) == 0:
+                    return response.output_text
+
+                call_tool = tools['call_tool']
+                for item in calls:
+                    name = item.name
+                    
+                    # if name is not in this, it'll just return an error when we call call_tool, so don't need to handle that case now
+                    if name in max_tool_rounds and max_tool_rounds[name] == 0:
+                        input_list.append({
+                            "type": "function_call_output",
+                            "call_id": item.call_id,
+                            "output": json.dumps({
+                                "error": f"Max limit reached for tool {name}. Remaining limits: {max_tool_rounds}"
+                            }),
+                        })
+                        continue
+
+                    args = item.arguments
+                    result = call_tool(name, args)
+
+                    # decrease this even if there's an error so it doesn't get stuck in a calling loop
+                    if name in max_tool_rounds:
+                        max_tool_rounds[name] -= 1
+
+                    input_list.append({
+                        "type": "function_call_output",
+                        "call_id": item.call_id,
+                        "output": result,
+                    })
+            
+            input_list.append({"role": "user", "content": "You have used all your tool calls. Give your final answer now."})
+
+            response = self.client.responses.create(
+                model=self.model_name,
+                reasoning=reasoning,
+                input=input_list,
+                tools=tools['tool_list'],
+                tool_choice="none",
+            )
+            return response.output_text
+
+        if output_format is not None and tools is not None:
+            raise NotImplementedError("Can't use output_format with tools yet, needs to be implemented")
     
     # blocking batch query
     def batch_query(self, batch, model_output_directory):
@@ -192,7 +264,7 @@ class OpenAIClient():
     def create_batch_file(self, batch, model_output_directory):
         requests = []
         for data in batch:
-            req_id, system_prompt, message, file_data, structured_output_format, img_data, reasoning_effort = unpack_req_data(data)
+            req_id, system_prompt, message, file_data, structured_output_format, img_data, reasoning_effort, tools = unpack_req_data(data)
             
             user_content = prepare_user_input(data)
 
@@ -521,8 +593,8 @@ class ModelClient():
         else:
             raise ValueError(f"Unsupported model type: {model_type}")
 
-    def query(self, system_prompt, message, file_data=None, output_format=None, img_data=None, reasoning_effort=None):
-        return self.client.query(system_prompt, message, file_data=file_data, output_format=output_format, img_data=img_data, reasoning_effort=reasoning_effort)
+    def query(self, system_prompt, message, file_data=None, output_format=None, img_data=None, reasoning_effort=None, tools=None):
+        return self.client.query(system_prompt, message, file_data=file_data, output_format=output_format, img_data=img_data, reasoning_effort=reasoning_effort, tools=tools)
 
     def batch_query(self, batch):
         return self.client.batch_query(batch, self.model_directory)
@@ -573,11 +645,11 @@ class ModelClient():
 
     def _iterative_query(self, iter, processed_list):
         for data in iter:
-            req_id, system_prompt, message, file_data, structured_output_format, img_data, reasoning_effort = unpack_req_data(data)
+            req_id, system_prompt, message, file_data, structured_output_format, img_data, reasoning_effort, tools = unpack_req_data(data)
             #already processed from cache
             if req_id in processed_list:
                 continue
-            response = self.query(system_prompt, message, file_data=file_data, output_format=structured_output_format, img_data=img_data, reasoning_effort=reasoning_effort)
+            response = self.query(system_prompt, message, file_data=file_data, output_format=structured_output_format, img_data=img_data, reasoning_effort=reasoning_effort, tools=tools)
             yield req_id, response
 
     # def batch_query(self, batch, model_output_directory):
