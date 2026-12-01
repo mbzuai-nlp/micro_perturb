@@ -211,15 +211,21 @@ def detect_weaknesses(config, model_id, input_file, output_file, cache_path):
     model_client = ModelClient(*model_info[0])
     sampling_details = model_info[1]
 
+    batch = False
+    if "batch" in sampling_details and sampling_details["batch"] is not None:
+        batch = sampling_details["batch"]
+
+    project_data = []
     with open(input_file, 'rb') as fp:
         compiled_data = dill.load(fp)
 
-        project_data = []
         for project_id, error_id, compiled in compiled_data:
             if compiled['valid'] and compiled["edited_pdf_path"] is not None:
                 project_data.append((project_id, error_id, compiled))
+
+    req_iterator = manuscript_iterator(project_data, sampling_details)
     
-    for meta_id, res in model_client.iterative_query(manuscript_iterator(project_data, sampling_details), cache_file_path=cache_path, batch=False, retry_cached_empty_response=True):
+    for meta_id, res in model_client.iterative_query(req_iterator, cache_file_path=cache_path, batch=False, retry_cached_empty_response=True):
         paper_id, error_id, input_type = meta_id.split('___')
         error_id = meta_id.split('___')[1]
         print(meta_id)

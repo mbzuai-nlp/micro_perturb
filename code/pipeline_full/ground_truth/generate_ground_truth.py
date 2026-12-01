@@ -113,6 +113,10 @@ def generate_ground_truth(config, model_id, input_file, output_file, cache_path)
     model_client = ModelClient(*model_info[0])
     sampling_details = model_info[1]
 
+    batch = False
+    if "batch" in sampling_details and sampling_details["batch"] is not None:
+        batch = sampling_details["batch"]
+
     with open(input_file, 'rb') as fp:
         compiled_data = dill.load(fp)
 
@@ -121,7 +125,8 @@ def generate_ground_truth(config, model_id, input_file, output_file, cache_path)
             if compiled['valid'] and compiled["edited_pdf_path"] is not None:
                 project_data.append((project_id, error_id, compiled))
 
-    for meta_id, res in model_client.iterative_query(manuscript_iterator(project_data), cache_file_path=cache_path, batch=False):
+    req_iterator = manuscript_iterator(project_data, sampling_details)
+    for meta_id, res in model_client.iterative_query(req_iterator, cache_file_path=cache_path, batch=batch):
         paper_id, error_id = meta_id.split('___')
         error_id = meta_id.split('___')[1]
         print(meta_id)
