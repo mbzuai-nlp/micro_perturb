@@ -8,7 +8,7 @@
     - [Requirements](#requirements)
     - [Setup](#setup)
     - [Pipeline](#pipeline)
-- [Data](#data)
+- [Data Artifacts](#data-artifacts)
 
 ## Overview
 
