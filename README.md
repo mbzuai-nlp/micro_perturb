@@ -1,5 +1,15 @@
 # Micro-Perturb: An Automated Perturbation-Based Framework for Evaluating LLMs on Table-Text Weakness Detection
 
+## Table of Contents
+
+- [Overview](#overview)
+    - [Abstract](#abstract)
+- [Code](#code)
+    - [Requirements](#requirements)
+    - [Setup](#setup)
+    - [Pipeline](#pipeline)
+- [Data](#data)
+
 ## Overview
 
 Companion repository to the paper "Micro-Perturb: An Automated Perturbation-Based Framework for Evaluating LLMs on Table-Text Weakness Detection".
@@ -126,20 +136,31 @@ The `/code/pipeline_full/shared` directory contains useful helper code. The `/co
 
 #### Config
 
-The dataset, models and pipeline steps need to be configured at `/code/pipeline_full/config.py`. 
+The dataset, models and pipeline steps need to be configured at `/code/pipeline_full/config.py`. The config essentially consists of two parts: 
 
+(1) A dataset config contains all information about the manuscripts to use, where each step should store its output, and which models are available to a step and their hyperparameters. The appropriate file in `/code/pipeline_full/configs/dataset_configs/` can be edited to add new models or change directories.
 
+(2) A pipeline config contains all information about how each stage is configured for a particular run. Stages can be configured to use specific models, supplementary input, or skipped entirely. Pipeline configs are stored in `/code/pipeline_full/configs/`. We used multiple pipeline configurations for our EMNLP 2025 experiments, for example by changing the judges or generator model, or including a search baseline. All configurations used in our work are predefined in these files.
+
+Dataset configs are provided for each of the three datasets in our work (emnlp 2025, acl 2026, usenix 2026) and can be set by changing the `PREDEFINED_CONFIG` key in `/code/pipeline_full/config.py` to the relevant value. For our EMNLP 2025 dataset, the appropriate pipeline can be set by changing the name of `PIPELINE_NAME`. 
 
 #### Running the Pipeline
-To run the pipeline, run the `pipeline_full/run.py` script. All outputs will be stored in the `output` folder by default unless the configuration is changed.
+To run the pipeline:
+
+`cd /code/pipeline_full`
+
+`python run.py`
+
+All outputs will be stored in the appropriate `OUTPUT_DIR` folder specified in the dataset configuration file.
 
 For models run locally using VLLM, move the output files into the detection output folder (by default this is `pipeline_full/output/detect/`) and run the pipeline as usual.
 
-## Data
-The artifacts produced from our study are provided in the sqlite3 file `/data/all_data.db`.
+## Data Artifacts
 
-Once the dataset is downloaded configure `code/pipeline_full/config.py` to point to the downloaded dataset path. To run a new model on our exact datasets, the generation and ground_truth output needs to be extracted from the database, structured, and copied to the relevant folders in:
+As part of our study, we ran numerous pipelines that produced their own sets of intermediary artifacts (perturbations, ground-truth, judge results, etc.). As the process is stochasitc, running the pipeline will not produce the same results every time. As such, we provide the artifacts produced in our study in `/data/data_artifacts.zip`. To use this data, unzip it and simply copy the relevant outputs into the corresponding pipeline output folders. Ensure that the correct pipeline configuration is set in `/code/pipeline_full/config.py`, and that all relevant output is copied into the folder.
 
-`/data/pipeline_full/output/{run_output_folder}/{step}/`
+For example, to evaluate a new model on the same GPT-5.4 generated perturbations for EMNLP 2025 as our main results, set the `PIPELINE_NAME` to `MAIN_PIPELINE_CONFIGURATION` in `/code/pipeline_full/config.py` and copy the files `responses_edit_latex_gpt_54.dill`, `responses_edit_latex_gpt_54_validated.dill`, `responses_edit_latex_gpt_54_edited.dill`, `responses_edit_latex_gpt_54_compiled.dill` into `/code/pipeline_full/output/generate/`. When running the pipeline, it should print that cached results are being used for the generation stage; if not, there is an issue with the configuration.
 
-where `{run_output_folder}` is setup in `code/pipeline_full/config.py`. To rerun our analysis on the same models, this process must also be repeated for the outputs of `/data/pipeline_full/output/{run_output_folder}/detect/`.
+Each final artifact file starts with `responses_`, followed by the `<stage>_<model_name>` to indicate which model was used for that stage. Thus, the Claude Opus 5 generations have the same names as the previously listed files, but use `opus_5` in place of `gpt_54`.
+
+After setting the correct configuration and copying the output files, simply run the pipeline as described in the previous section.
